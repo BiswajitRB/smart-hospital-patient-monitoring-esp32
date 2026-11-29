@@ -53,7 +53,7 @@ echo.
 
 set "SKETCH_PATH=%~dp0Smart_Hospital_ESP32"
 
-if exist "%SKETCH_PATH%" goto START_COMPILE
+if exist "%SKETCH_PATH%" goto CHECK_CORE
 
 echo.
 echo =========================================================================
@@ -69,8 +69,32 @@ echo.
 pause
 exit /b 1
 
+:CHECK_CORE
+set ESP32_URL=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+
+echo [1/3] Checking ESP32 Board Core installation...
+"%CLI%" core list | findstr /i "esp32:esp32" >nul 2>nul
+if errorlevel 1 goto INSTALL_MISSING_CORE
+echo [OK] ESP32 Core platform is already installed.
+goto START_COMPILE
+
+:INSTALL_MISSING_CORE
+echo [INFO] ESP32 Board Core not detected on this laptop.
+echo [INFO] Auto-installing ESP32 Core v3.0.7 and libraries (please wait ~1 minute)...
+echo.
+"%CLI%" core update-index --additional-urls %ESP32_URL%
+"%CLI%" core install esp32:esp32@3.0.7 --additional-urls %ESP32_URL%
+"%CLI%" lib install "LiquidCrystal"
+"%CLI%" lib install "SparkFun MAX3010x Pulse and Proximity Sensor Library"
+"%CLI%" lib install "DallasTemperature"
+"%CLI%" lib install "OneWire"
+"%CLI%" lib install "HX711"
+echo.
+echo [OK] Core and libraries successfully installed.
+echo.
+
 :START_COMPILE
-echo [1/2] Compiling ESP32 sketch with HX711, MAX30102, DS18B20...
+echo [2/3] Compiling ESP32 sketch with HX711, MAX30102, DS18B20...
 "%CLI%" compile --fqbn esp32:esp32:esp32 "%SKETCH_PATH%"
 
 if errorlevel 1 goto COMPILE_FAILED
@@ -104,12 +128,12 @@ if not defined COMPORT goto UPLOAD_AUTO
 goto UPLOAD_MANUAL
 
 :UPLOAD_AUTO
-echo [2/2] Auto-detecting port and uploading firmware...
+echo [3/3] Auto-detecting port and uploading firmware...
 "%CLI%" upload --fqbn esp32:esp32:esp32 "%SKETCH_PATH%"
 goto CHECK_UPLOAD_RESULT
 
 :UPLOAD_MANUAL
-echo [2/2] Uploading firmware to ESP32 on %COMPORT%...
+echo [3/3] Uploading firmware to ESP32 on %COMPORT%...
 "%CLI%" upload -p %COMPORT% --fqbn esp32:esp32:esp32 "%SKETCH_PATH%"
 goto CHECK_UPLOAD_RESULT
 
