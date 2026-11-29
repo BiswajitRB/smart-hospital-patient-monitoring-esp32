@@ -50,15 +50,19 @@ echo.
 set "CHOICE=1"
 set /p "CHOICE=Enter choice (1 or 2, default is 1): "
 
+echo.
+echo =========================================================================
+echo CRUCIAL HARDWARE INSTRUCTION BEFORE YOU PRESS ENTER:
+echo 1. Put your finger on the tiny 'BOOT' button on the ESP32 circuit board.
+echo 2. PRESS AND HOLD the 'BOOT' button down.
+echo 3. Keep holding it while pressing ENTER, until writing/testing begins!
+echo =========================================================================
+echo.
+
 set "COMPORT="
 set /p "COMPORT=Enter COM port (e.g. COM3, COM4) or press ENTER for Auto: "
 
 if defined COMPORT set "COMPORT=%COMPORT: =%"
-
-echo.
-echo NOTE: If it says "Connecting........_____.....",
-echo       HOLD the physical "BOOT" button on the ESP32 board for 2 seconds!
-echo.
 
 if "%CHOICE%"=="2" goto RUN_BLINK_TEST
 
@@ -96,13 +100,27 @@ echo [STARTING] Flashing 1-Second Blink Test to ESP32...
 echo.
 
 if not defined COMPORT (
-    "%ESPTOOL%" --chip esp32 --baud 921600 write_flash -z 0x0 "%BLINK_BIN%"
+    "%ESPTOOL%" --chip esp32 --baud 460800 write_flash -z 0x0 "%BLINK_BIN%"
 ) else (
-    "%ESPTOOL%" --chip esp32 --port %COMPORT% --baud 921600 write_flash -z 0x0 "%BLINK_BIN%"
+    "%ESPTOOL%" --chip esp32 --port %COMPORT% --baud 460800 write_flash -z 0x0 "%BLINK_BIN%"
+)
+
+if not errorlevel 1 goto BLINK_SUCCESS
+
+echo.
+echo [NOTICE] Retrying at safe 115200 baud...
+echo Remember to HOLD the 'BOOT' button on the ESP32 board!
+echo.
+
+if not defined COMPORT (
+    "%ESPTOOL%" --chip esp32 --baud 115200 write_flash -z 0x0 "%BLINK_BIN%"
+) else (
+    "%ESPTOOL%" --chip esp32 --port %COMPORT% --baud 115200 write_flash -z 0x0 "%BLINK_BIN%"
 )
 
 if errorlevel 1 goto TEST_FAILED
 
+:BLINK_SUCCESS
 echo.
 echo =========================================================================
 echo [PASS] BLINK TEST FLASHED SUCCESSFULLY!
@@ -119,8 +137,7 @@ echo =========================================================================
 echo [TROUBLESHOOTING]
 echo 1. Ensure the micro-USB cable is pushed completely into the ESP32.
 echo 2. Check Device Manager to verify the correct COM port.
-echo 3. When you see "Connecting........_____.....", HOLD the "BOOT" button on
-echo    the ESP32 board for 2 seconds until the test starts.
+echo 3. HOLD the 'BOOT' button on the ESP32 circuit board BEFORE running this.
 echo =========================================================================
 goto FINISHED
 
