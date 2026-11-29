@@ -20,6 +20,9 @@ build/
 *.lst
 *.asm
 
+# --- Allow Production Pre-Compiled Firmware ---
+!firmware/smart_hospital_all_in_one.bin
+
 # --- PlatformIO & VS Code ---
 .pio/
 .vscode/

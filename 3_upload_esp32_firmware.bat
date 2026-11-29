@@ -1,107 +1,47 @@
 @echo off
 setlocal
-title ESP32 Smart Hospital - Compile and Upload Tool
+title ESP32 Smart Hospital - 1-Click Firmware Flasher
 
 echo =========================================================================
-echo       APOLLO SMART HOSPITAL - 1-CLICK ESP32 FIRMWARE UPLOADER
+echo       APOLLO SMART HOSPITAL - 1-CLICK ESP32 FIRMWARE FLASHER
 echo =========================================================================
-echo This tool compiles and flashes the Smart Hospital firmware directly.
+echo This tool flashes the complete Smart Hospital firmware to your ESP32.
+echo   - 100 percent Pre-compiled (No compiler or internet required!)
+echo   - Flashes all sensors, Wi-Fi hotspot, LCD, and Cloud Web telemetry
 echo =========================================================================
 echo.
 
-set "GLOBAL_CLI=%LOCALAPPDATA%\ArduinoCLI\arduino-cli.exe"
-set "LOCAL_CLI=%~dp0tools\arduino-cli.exe"
+set "TOOL_DIR=%~dp0tools"
+set "ESPTOOL=%TOOL_DIR%\esptool.exe"
 
-set "CLI="
-if exist "%LOCAL_CLI%" set "CLI=%LOCAL_CLI%"
-if defined CLI goto CHECK_SKETCH
+if exist "%ESPTOOL%" goto ESPTOOL_FOUND
 
-if exist "%GLOBAL_CLI%" set "CLI=%GLOBAL_CLI%"
-if defined CLI goto CHECK_SKETCH
+echo [INFO] Searching for portable flasher...
+for /f "delims=" %%f in ('powershell -NoProfile -Command "Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'esptool.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName -First 1"') do set "ESPTOOL=%%f"
 
-if exist "%LOCALAPPDATA%\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe" (
-    set "CLI=%LOCALAPPDATA%\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
-    goto CHECK_SKETCH
+if exist "%ESPTOOL%" goto ESPTOOL_FOUND
+
+echo [INFO] Auto-fetching standalone flasher...
+if not exist "%TOOL_DIR%" mkdir "%TOOL_DIR%"
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://github.com/espressif/esptool/releases/download/v4.8.1/esptool-v4.8.1-win64.zip' -OutFile '%TOOL_DIR%\esptool.zip'; Expand-Archive '%TOOL_DIR%\esptool.zip' -DestinationPath '%TOOL_DIR%' -Force; Get-ChildItem -Path '%TOOL_DIR%' -Filter 'esptool.exe' -Recurse | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName '%TOOL_DIR%\esptool.exe' -Force }; Remove-Item '%TOOL_DIR%\esptool.zip' -Force -ErrorAction SilentlyContinue"
+set "ESPTOOL=%TOOL_DIR%\esptool.exe"
+
+:ESPTOOL_FOUND
+echo [OK] Active ESP32 Flasher: %ESPTOOL%
+echo.
+
+set "BIN_FILE=%~dp0firmware\smart_hospital_all_in_one.bin"
+
+if not exist "%BIN_FILE%" (
+    echo.
+    echo =========================================================================
+    echo [ERROR] Firmware binary not found at %BIN_FILE%!
+    echo Please make sure you extracted the ZIP file completely.
+    echo =========================================================================
+    echo.
+    pause
+    exit /b 1
 )
-
-if exist "C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe" (
-    set "CLI=C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
-    goto CHECK_SKETCH
-)
-
-for /f "delims=" %%i in ('where arduino-cli 2^>nul') do (
-    set "CLI=%%i"
-    goto CHECK_SKETCH
-)
-
-echo [INFO] Searching for Arduino engine downloaded by Step 1.
-for /f "delims=" %%f in ('powershell -NoProfile -Command "Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'arduino-cli.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName -First 1"') do set "CLI=%%f"
-
-if defined CLI goto CHECK_SKETCH
-
-echo [INFO] Auto-fetching standalone portable engine.
-if not exist "%LOCALAPPDATA%\ArduinoCLI" mkdir "%LOCALAPPDATA%\ArduinoCLI"
-powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_Windows_64bit.zip' -OutFile '%LOCALAPPDATA%\ArduinoCLI\cli.zip'; Expand-Archive '%LOCALAPPDATA%\ArduinoCLI\cli.zip' -DestinationPath '%LOCALAPPDATA%\ArduinoCLI' -Force; Get-ChildItem -Path '%LOCALAPPDATA%\ArduinoCLI' -Filter 'arduino-cli.exe' -Recurse | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName '%LOCALAPPDATA%\ArduinoCLI\arduino-cli.exe' -Force }; Remove-Item '%LOCALAPPDATA%\ArduinoCLI\cli.zip' -Force -ErrorAction SilentlyContinue"
-
-if exist "%LOCALAPPDATA%\ArduinoCLI\arduino-cli.exe" set "CLI=%LOCALAPPDATA%\ArduinoCLI\arduino-cli.exe"
-
-if not defined CLI goto ENGINE_NOT_FOUND
-
-:CHECK_SKETCH
-echo [OK] Active Arduino Engine: %CLI%
-echo.
-
-set "SKETCH_PATH=%~dp0Smart_Hospital_ESP32"
-
-if exist "%SKETCH_PATH%" goto CHECK_CORE
-
-echo.
-echo =========================================================================
-echo [WARNING] The sketch folder 'Smart_Hospital_ESP32' was not found!
-echo This happens if you run directly inside a ZIP file without extracting it.
-echo.
-echo PLEASE DO THIS:
-echo 1. Right-click the downloaded zip file in Downloads
-echo 2. Click 'Extract All' and click 'Extract'
-echo 3. Open the extracted folder and run this file again!
-echo =========================================================================
-echo.
-pause
-exit /b 1
-
-:CHECK_CORE
-set ESP32_URL=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
-
-echo [1/3] Checking ESP32 Board Core installation...
-"%CLI%" core list | findstr /i "esp32:esp32" >nul 2>nul
-if errorlevel 1 goto INSTALL_MISSING_CORE
-echo [OK] ESP32 Core platform is already installed.
-goto START_COMPILE
-
-:INSTALL_MISSING_CORE
-echo [INFO] ESP32 Board Core not detected on this laptop.
-echo [INFO] Auto-installing ESP32 Core v3.0.7 and libraries (please wait ~1 minute)...
-echo.
-"%CLI%" core update-index --additional-urls %ESP32_URL%
-"%CLI%" core install esp32:esp32@3.0.7 --additional-urls %ESP32_URL%
-"%CLI%" lib install "LiquidCrystal"
-"%CLI%" lib install "SparkFun MAX3010x Pulse and Proximity Sensor Library"
-"%CLI%" lib install "DallasTemperature"
-"%CLI%" lib install "OneWire"
-"%CLI%" lib install "HX711"
-echo.
-echo [OK] Core and libraries successfully installed.
-echo.
-
-:START_COMPILE
-echo [2/3] Compiling ESP32 sketch with HX711, MAX30102, DS18B20...
-"%CLI%" compile --fqbn esp32:esp32:esp32 "%SKETCH_PATH%"
-
-if errorlevel 1 goto COMPILE_FAILED
-
-echo.
-echo [SUCCESS] Firmware compiled cleanly into binary!
-echo.
 
 echo Scanning for connected USB serial devices...
 set "DETECTED_PORTS="
@@ -124,21 +64,18 @@ set /p "COMPORT=Enter your ESP32 COM port (e.g. COM3, COM4) or press ENTER for A
 
 if defined COMPORT set "COMPORT=%COMPORT: =%"
 
-if not defined COMPORT goto UPLOAD_AUTO
-goto UPLOAD_MANUAL
+echo.
+echo [STARTING] Flashing Smart Hospital Firmware to ESP32...
+echo Please do not unplug the USB cable while flashing...
+echo.
 
-:UPLOAD_AUTO
-echo [3/3] Auto-detecting port and uploading firmware...
-"%CLI%" upload --fqbn esp32:esp32:esp32 "%SKETCH_PATH%"
-goto CHECK_UPLOAD_RESULT
+if not defined COMPORT (
+    "%ESPTOOL%" --chip esp32 --baud 921600 write_flash -z 0x0 "%BIN_FILE%"
+) else (
+    "%ESPTOOL%" --chip esp32 --port %COMPORT% --baud 921600 write_flash -z 0x0 "%BIN_FILE%"
+)
 
-:UPLOAD_MANUAL
-echo [3/3] Uploading firmware to ESP32 on %COMPORT%...
-"%CLI%" upload -p %COMPORT% --fqbn esp32:esp32:esp32 "%SKETCH_PATH%"
-goto CHECK_UPLOAD_RESULT
-
-:CHECK_UPLOAD_RESULT
-if errorlevel 1 goto UPLOAD_FAILED
+if errorlevel 1 goto FLASH_FAILED
 
 echo.
 echo =========================================================================
@@ -150,27 +87,7 @@ echo 3. Live Cloud Web Dashboard: https://smart-hospital-web.vercel.app
 echo =========================================================================
 goto FINISHED
 
-:ENGINE_NOT_FOUND
-echo.
-echo =========================================================================
-echo [ERROR] arduino-cli.exe engine could not be initialized!
-echo Please ensure this laptop has an active internet connection.
-echo =========================================================================
-echo.
-pause
-exit /b 1
-
-:COMPILE_FAILED
-echo.
-echo =========================================================================
-echo [ERROR] Compilation failed!
-echo Please ensure '1_install_esp32_and_libraries.bat' finished successfully.
-echo =========================================================================
-echo.
-pause
-exit /b 1
-
-:UPLOAD_FAILED
+:FLASH_FAILED
 echo.
 echo =========================================================================
 echo [TROUBLESHOOTING TIPS]
