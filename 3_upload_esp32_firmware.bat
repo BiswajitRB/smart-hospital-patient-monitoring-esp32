@@ -55,8 +55,12 @@ if not "%DETECTED_PORTS%"=="" (
 )
 
 echo.
-echo NOTE: If upload displays "Connecting........_____.....",
-echo       HOLD the physical "BOOT" button on your ESP32 board for 2 seconds!
+echo =========================================================================
+echo CRUCIAL HARDWARE INSTRUCTION BEFORE YOU PRESS ENTER:
+echo 1. Put your finger on the tiny 'BOOT' button on the ESP32 circuit board.
+echo 2. PRESS AND HOLD the 'BOOT' button down.
+echo 3. Keep holding it while pressing ENTER, until writing begins!
+echo =========================================================================
 echo.
 
 set "COMPORT="
@@ -70,13 +74,27 @@ echo Please do not unplug the USB cable while flashing...
 echo.
 
 if not defined COMPORT (
-    "%ESPTOOL%" --chip esp32 --baud 921600 write_flash -z 0x0 "%BIN_FILE%"
+    "%ESPTOOL%" --chip esp32 --baud 460800 write_flash -z 0x0 "%BIN_FILE%"
 ) else (
-    "%ESPTOOL%" --chip esp32 --port %COMPORT% --baud 921600 write_flash -z 0x0 "%BIN_FILE%"
+    "%ESPTOOL%" --chip esp32 --port %COMPORT% --baud 460800 write_flash -z 0x0 "%BIN_FILE%"
+)
+
+if not errorlevel 1 goto FLASH_SUCCESS
+
+echo.
+echo [NOTICE] 460800 baud failed, retrying at safe 115200 baud...
+echo Remember to HOLD the 'BOOT' button on the ESP32 board!
+echo.
+
+if not defined COMPORT (
+    "%ESPTOOL%" --chip esp32 --baud 115200 write_flash -z 0x0 "%BIN_FILE%"
+) else (
+    "%ESPTOOL%" --chip esp32 --port %COMPORT% --baud 115200 write_flash -z 0x0 "%BIN_FILE%"
 )
 
 if errorlevel 1 goto FLASH_FAILED
 
+:FLASH_SUCCESS
 echo.
 echo =========================================================================
 echo [CONGRATULATIONS] ESP32 Programmed and Active!
@@ -93,8 +111,7 @@ echo =========================================================================
 echo [TROUBLESHOOTING TIPS]
 echo 1. Make sure your USB cable is a DATA cable.
 echo 2. Check Device Manager to verify the correct COM port.
-echo 3. When you see "Connecting........_____.....", HOLD the "BOOT" button on
-echo    the ESP32 board for 2 seconds.
+echo 3. HOLD the 'BOOT' button on the ESP32 circuit board BEFORE running this.
 echo =========================================================================
 goto FINISHED
 
