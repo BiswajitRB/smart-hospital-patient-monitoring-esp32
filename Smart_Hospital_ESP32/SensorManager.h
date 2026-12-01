@@ -22,6 +22,11 @@ private:
   DallasTemperature tempSensor;
   MAX30105 particleSensor;
   bool max30102Available;
+  bool max30100Available;
+
+  // Direct MAX30100 I2C helpers (0x57, Part ID 0x11)
+  bool initMAX30100();
+  bool readMAX30100Sample(uint16_t &ir, uint16_t &red);
 
   // HX711 1KG Load Cell Saline Weight Sensor
   HX711 scale;

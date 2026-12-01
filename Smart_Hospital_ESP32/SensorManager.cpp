@@ -4,6 +4,7 @@ SensorManager::SensorManager()
   : oneWire(PIN_ONE_WIRE_BUS), 
     tempSensor(&oneWire),
     max30102Available(false),
+    max30100Available(false),
     hx711Available(false),
     currentSalineGrams(0.0f),
     rateSpot(0),
@@ -42,7 +43,12 @@ bool SensorManager::begin() {
     Serial.println("[SensorManager] MAX30102 initialized successfully.");
   } else {
     max30102Available = false;
-    Serial.println("[SensorManager] WARNING: MAX30102 not detected. Check I2C wiring (SDA=21, SCL=22).");
+    if (initMAX30100()) {
+      max30100Available = true;
+      Serial.println("[SensorManager] MAX30100 (0x11) initialized successfully.");
+    } else {
+      Serial.println("[SensorManager] WARNING: MAX30102/MAX30100 not detected. Check I2C wiring (SDA=21, SCL=22).");
+    }
   }
 
   // 3. Initialize HX711 1KG Load Cell Saline Sensor
@@ -59,17 +65,75 @@ bool SensorManager::begin() {
   }
 
   lastSalineCheckTime = millis();
-  return max30102Available;
+  return max30102Available || max30100Available;
+}
+
+static uint8_t max30100ReadReg(uint8_t reg) {
+  Wire.beginTransmission(0x57);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return 0;
+  Wire.requestFrom((uint8_t)0x57, (uint8_t)1);
+  return Wire.available() ? Wire.read() : 0;
+}
+
+static bool max30100WriteReg(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(0x57);
+  Wire.write(reg);
+  Wire.write(val);
+  return Wire.endTransmission() == 0;
+}
+
+bool SensorManager::initMAX30100() {
+  uint8_t partId = max30100ReadReg(0xFF);
+  if (partId != 0x11) return false;
+
+  // Reset and configure MAX30100 for SpO2 + Heart Rate (100Hz, 1600us, 14.2mA Red & IR)
+  max30100WriteReg(0x06, 0x40);
+  delay(20);
+  max30100WriteReg(0x02, 0x00); // FIFO_WR_PTR
+  max30100WriteReg(0x03, 0x00); // OVF_COUNTER
+  max30100WriteReg(0x04, 0x00); // FIFO_RD_PTR
+  max30100WriteReg(0x06, 0x03); // MODE_CONFIG: SpO2 + HR enabled
+  max30100WriteReg(0x07, 0x47); // SPO2_CONFIG: Hi-Res 16-bit, 100Hz, 1600us
+  max30100WriteReg(0x09, 0x44); // LED_CONFIG: 14.2mA Red + 14.2mA IR
+  return true;
+}
+
+bool SensorManager::readMAX30100Sample(uint16_t &ir, uint16_t &red) {
+  uint8_t wr = max30100ReadReg(0x02) & 0x0F;
+  uint8_t rd = max30100ReadReg(0x04) & 0x0F;
+  if (wr == rd) return false;
+
+  Wire.beginTransmission(0x57);
+  Wire.write(0x05);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)0x57, (uint8_t)4) < 4) return false;
+
+  uint8_t b0 = Wire.read();
+  uint8_t b1 = Wire.read();
+  uint8_t b2 = Wire.read();
+  uint8_t b3 = Wire.read();
+  ir  = ((uint16_t)b0 << 8) | b1;
+  red = ((uint16_t)b2 << 8) | b3;
+  return true;
 }
 
 void SensorManager::updateFast() {
-  if (!max30102Available) return;
+  if (!max30102Available && !max30100Available) return;
 
-  irValue = particleSensor.getIR();
-  redValue = particleSensor.getRed();
+  if (max30102Available) {
+    irValue = particleSensor.getIR();
+    redValue = particleSensor.getRed();
+  } else {
+    uint16_t ir16 = 0, red16 = 0;
+    if (!readMAX30100Sample(ir16, red16)) return;
+    irValue = (long)ir16;
+    redValue = (long)red16;
+  }
 
-  // If IR value > 50,000, a finger is touching the sensor window
-  if (irValue > 50000) {
+  long fingerThreshold = max30100Available ? 8000 : 50000;
+  // If IR value > threshold, a finger is touching the sensor window
+  if (irValue > fingerThreshold) {
     hasFinger = true;
     if (checkForBeat(irValue)) {
       long delta = millis() - lastBeat;
